@@ -1,0 +1,2 @@
+# Vendored dependencies in pkg/ are intentionally tracked.
+!pkg/

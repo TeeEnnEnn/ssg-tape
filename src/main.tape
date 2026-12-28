@@ -1,0 +1,22 @@
+// Entrypoint for ssg_tape
+use Scanner from "scanner.tape";
+use Io from "@std/io.tape";
+
+const source =
+\\# TAPE Docs
+\\Welcome to **TAPE**
+\\
+\\The best language since sliced bread!
+\\
+\\## What is TAPE?
+\\TAPE is a language that is both simple and powerful.
+\\It is a language that is easy to learn, but powerful enough to do anything you want.
+\\
+;
+
+var scanner = new Scanner {source = source, current = 0, file_id = 0, start = 0};
+var tokens = scanner.scan() catch bind (err) {panic err;};
+
+for (tokens) bind (token) {
+    Io.print(token.lexeme);
+}
