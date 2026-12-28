@@ -1,5 +1,5 @@
 // Entrypoint for ssg_tape
-use Scanner from "scanner.tape";
+use Scanner, TokenType from "scanner.tape";
 use Io from "@std/io.tape";
 
 const source =
@@ -18,5 +18,14 @@ var scanner = new Scanner {source = source, current = 0, file_id = 0, start = 0}
 var tokens = scanner.scan() catch bind (err) {panic err;};
 
 for (tokens) bind (token) {
-    Io.print(token.lexeme);
+    Io.print(token.type_name());
+    Io.print(" '");
+    if (token.token_type == TokenType.NEWLINE) {
+        Io.print("\\n");
+    } else if (token.lexeme == "\t") {
+        Io.print("\\t");
+    } else {
+        Io.print(token.lexeme);
+    }
+    Io.println("'");
 }

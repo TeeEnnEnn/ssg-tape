@@ -62,7 +62,36 @@ pub enum TokenType {
 pub struct Token {
     pub token_type: TokenType,
     pub span: Span,
-    pub lexeme: String
+    pub lexeme: String,
+
+    pub fn type_name(self) -> String {
+        return match (self.token_type) {
+            TokenType.ONE_HASH => give "ONE_HASH";
+            TokenType.TWO_HASH => give "TWO_HASH";
+            TokenType.THREE_HASH => give "THREE_HASH";
+            TokenType.FOUR_HASH => give "FOUR_HASH";
+            TokenType.FIVE_HASH => give "FIVE_HASH";
+            TokenType.SIX_HASH => give "SIX_HASH";
+            TokenType.DASH => give "DASH";
+            TokenType.TRIPLE_DASH => give "TRIPLE_DASH";
+            TokenType.ASTERISK => give "ASTERISK";
+            TokenType.DOUBLE_ASTERISK => give "DOUBLE_ASTERISK";
+            TokenType.UNDERSCORE => give "UNDERSCORE";
+            TokenType.DOUBLE_UNDERSCORE => give "DOUBLE_UNDERSCORE";
+            TokenType.NUMBER_DOT => give "NUMBER_DOT";
+            TokenType.STRING => give "STRING";
+            TokenType.BACKTICK => give "BACKTICK";
+            TokenType.TRIPLE_BACKTICK => give "TRIPLE_BACKTICK";
+            TokenType.GREATER_THAN => give "GREATER_THAN";
+            TokenType.LEFT_BRACKET => give "LEFT_BRACKET";
+            TokenType.RIGHT_BRACKET => give "RIGHT_BRACKET";
+            TokenType.LEFT_PAREN => give "LEFT_PAREN";
+            TokenType.RIGHT_PAREN => give "RIGHT_PAREN";
+            TokenType.WHITESPACE => give "WHITESPACE";
+            TokenType.NEWLINE => give "NEWLINE";
+            TokenType.EOF => give "EOF";
+        };
+    }
 }
 
 pub struct Scanner {
@@ -111,17 +140,8 @@ pub struct Scanner {
     }
 
 
-    fn skip_whitespace(self) -> Nil{
-        while (true) {
-            var s = self.peek();
-            if (s == nil) return;
-            match (s) {
-                "\r" => self.advance();
-                "\t" => self.advance();
-                else => return;
-            };
-        }
-        return;
+    fn skip_carriage_returns(self) -> Nil {
+        while (self.match_lexeme("\r")) {}
     }
 
     fn try_number_dot(self) -> Token {
@@ -166,7 +186,7 @@ pub struct Scanner {
     }
 
     fn scan_token(self) -> ScannerError!Token {
-        self.skip_whitespace();
+        self.skip_carriage_returns();
         self.start = self.current;
 
         if (self.is_at_end()) return self.make_token(TokenType.EOF);
@@ -228,6 +248,7 @@ pub struct Scanner {
             },
             ">" => give self.make_token(TokenType.GREATER_THAN);
             " " => give self.make_token(TokenType.WHITESPACE);
+            "\t" => give self.make_token(TokenType.WHITESPACE);
             "\n" => give self.make_token(TokenType.NEWLINE);
             ")" => give self.make_token(TokenType.RIGHT_PAREN);
             "(" => give self.make_token(TokenType.LEFT_PAREN);
