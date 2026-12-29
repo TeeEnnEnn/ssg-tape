@@ -1,5 +1,6 @@
 // Entrypoint for ssg_tape
 use Scanner, TokenType from "scanner.tape";
+use Parser from "parser.tape";
 use Io from "@std/io.tape";
 
 const source =

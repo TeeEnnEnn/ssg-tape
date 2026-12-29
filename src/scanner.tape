@@ -55,6 +55,8 @@ pub enum TokenType {
     WHITESPACE,
     // \n
     NEWLINE,
+    // ! (for images)
+    BANG,
     // Eof
     EOF,
 }
@@ -89,6 +91,7 @@ pub struct Token {
             TokenType.RIGHT_PAREN => give "RIGHT_PAREN";
             TokenType.WHITESPACE => give "WHITESPACE";
             TokenType.NEWLINE => give "NEWLINE";
+            TokenType.BANG => give "BANG";
             TokenType.EOF => give "EOF";
         };
     }
@@ -171,6 +174,7 @@ pub struct Scanner {
             "]" => give true;
             "(" => give true;
             ")" => give true;
+            "!" => give true;
             else => give false;
         };
     }
@@ -254,6 +258,7 @@ pub struct Scanner {
             "(" => give self.make_token(TokenType.LEFT_PAREN);
             "[" => give self.make_token(TokenType.LEFT_BRACKET);
             "]" => give self.make_token(TokenType.RIGHT_BRACKET);
+            "!" => give self.make_token(TokenType.BANG);
             else => give self.scan_text();
         };
 
