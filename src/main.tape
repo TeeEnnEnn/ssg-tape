@@ -18,20 +18,7 @@ const source =
 
 var scanner = new Scanner {source = source, current = 0, file_id = 0, start = 0};
 var tokens = scanner.scan() catch bind (err) {panic err;};
-
-for (tokens) bind (token) {
-    Io.print(token.type_name());
-    Io.print(" '");
-    if (token.token_type == TokenType.NEWLINE) {
-        Io.print("\\n");
-    } else if (token.lexeme == "\t") {
-        Io.print("\\t");
-    } else {
-        Io.print(token.lexeme);
-    }
-    Io.println("'");
-}
 var parser = new Parser { tokens = tokens, source = source, current = 0 };
 var root = parser.parse() catch bind (err) {panic err;};
-var code_gen = new CodeGenerator { root = root };
+var code_gen = CodeGenerator.create(root, "output.html") catch bind (err) {  panic err; };
 code_gen.generate();

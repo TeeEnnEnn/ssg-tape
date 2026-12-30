@@ -106,7 +106,7 @@ pub struct Parser {
             var list_item = AST.ListItem(new { text = inlines });
             list_items.push(list_item);
             if (self.check(TokenType.EOF)) { break; }
-            if (self.check(TokenType.NEWLINE)) { self.advance(); } // go to the next line
+            if (self.check(TokenType.NEWLINE)) { try self.advance(); } // go to the next line
         }
         return list_items;
     }

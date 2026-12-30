@@ -1,9 +1,22 @@
 use Parser from "parser.tape";
 use AST, HeadingLevel from "ast.tape";
-use Io, StringBuilder from "@std/io.tape";
+use Io, StringBuilder, File, IoError from "@std/io.tape";
 
 pub struct CodeGenerator {
-    pub root: AST,
+    root: AST,
+    output_path_name: String,
+
+    output_file: File,
+
+    pub fn create(root: AST, output_path_name: String) -> IoError!CodeGenerator {
+        var output_file = try File.create(output_path_name);
+
+        return new CodeGenerator {
+            root = root,
+            output_path_name = output_path_name,
+            output_file = output_file
+        };
+    }
 
     fn heading_level_to_string(self, heading_level: HeadingLevel) -> String {
         return match (heading_level) {
@@ -32,8 +45,31 @@ pub struct CodeGenerator {
         return string_builder.to_string();
     }
 
-    pub fn generate(self) -> Nil {
+    pub fn generate(self) -> !Nil {
+        var header_preamble =
+\\<!DOCTYPE html>
+\\<html lang="en">
+\\<head>
+\\  <meta charset="utf-8">
+\\  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+\\  <title>Page Title</title>
+\\</head>
+\\<body>
+\\<main>
+\\
+;
+
+        var footer_preamble =
+\\</main>
+\\</body>
+\\</html>
+\\
+;
+        try self.output_file.write_all(header_preamble);
         self.generate_node(self.root);
+
+        try self.output_file.write_all(footer_preamble);
+
     }
 
     pub fn generate_node(self, node: AST) -> Nil {
@@ -44,93 +80,93 @@ pub struct CodeGenerator {
                 }
             },
             AST.Text => bind (string) {
-                Io.print(self.html_string_escape(string));
+                self.output_file.write_all(self.html_string_escape(string));
             },
             AST.Heading => bind (heading) {
                 var heading_level = self.heading_level_to_string(heading.level);
-                Io.printf("<{}>", [heading_level]);
+                self.output_file.write_all(Io.fmt("<{}>", [heading_level]));
                 for (heading.text) bind (inner) {
                     self.generate_node(inner);
                 }
-                Io.printfln("</{}>", [heading_level]);
+                self.output_file.write_all(Io.fmt("</{}>", [heading_level]));
             },
             AST.ListItem => bind (list_item) {
-                Io.print("<li>");
+                self.output_file.write_all("<li>");
                 for (list_item.text) bind (inner) {
                     self.generate_node(inner);
                 }
-                Io.println("</li>");
+                self.output_file.write_all("</li>\n");
             },
             AST.Paragraph => bind (text) {
-                Io.print("<p>");
+                self.output_file.write_all("<p>");
                 for (text) bind (inner) {
                     self.generate_node(inner);
                 }
-                Io.println("</p>");
+                self.output_file.write_all("</p>\n");
             },
             AST.UnorderedList => bind (list) {
-                Io.println("<ul>");
+                self.output_file.write_all("<ul>\n");
                 for (list) bind (inner) {
                     self.generate_node(inner);
                 }
-                Io.println("</ul>");
+                self.output_file.write_all("</ul>\n");
             },
             AST.OrderedList => bind (list) {
-                Io.println("<ol>");
+                self.output_file.write_all("<ol>\n");
                 for (list) bind (inner) {
                     self.generate_node(inner);
                 }
-                Io.println("</ol>");
+                self.output_file.write_all("</ol>\n");
             },
             AST.InlineCode => bind (string) {
-                Io.printf("<code>{}</code>", [  self.html_string_escape(string) ]);
+                self.output_file.write_all(Io.fmt("<code>{}</code>", [  self.html_string_escape(string) ]));
             },
             AST.CodeBlock => bind (block) {
                 if (block.language) bind (language) {
-                    Io.printf("<pre><code class=\"language-{}\">", [self.html_string_escape(language)]);
+                    self.output_file.write_all(Io.fmt("<pre><code class=\"language-{}\">", [self.html_string_escape(language)]));
                 }else {
-                    Io.print("<pre><code>");
+                    self.output_file.write_all("<pre><code>");
                 }
                 var escaped_code = self.html_string_escape(block.text);
-                Io.print(escaped_code);
-                Io.println("</code></pre>");
+                self.output_file.write_all(escaped_code);
+                self.output_file.write_all("</code></pre>\n");
             },
             AST.Link => bind (link) {
-                Io.printf("<a href=\"{}\">", [self.html_string_escape(link.link)]);
+                self.output_file.write_all(Io.fmt("<a href=\"{}\">", [self.html_string_escape(link.link)]));
                 for (link.text) bind (inner) {
                     self.generate_node(inner);
                 }
-                Io.print("</a>");
+                self.output_file.write_all("</a>");
             },
             AST.Bold => bind (bold) {
-                Io.print("<strong>");
+                self.output_file.write_all("<strong>");
                 for (bold) bind (inner) {
                     self.generate_node(inner);
                 }
-                Io.print("</strong>");
+                self.output_file.write_all("</strong>");
             },
             AST.Italic => bind (italic) {
-                Io.print("<em>");
+                self.output_file.write_all("<em>");
                 for (italic) bind (inner) {
                     self.generate_node(inner);
                 }
-                Io.print("</em>");
+                self.output_file.write_all("</em>");
             },
             AST.Image => bind (image) {
-                Io.printf("<img src=\"{}\" alt=\"{}\" />", [
+                self.output_file.write_all(Io.fmt("<img src=\"{}\" alt=\"{}\" />", [
                     self.html_string_escape(image.link),
                     self.html_string_escape(image.text)
-                ]);
+                ]));
             },
             AST.HorizontalRule => {
-                Io.println("<hr>");
+                self.output_file.write_all("<hr>\n");
             },
             AST.Blockquote => bind (quote) {
-                Io.println("<blockquote>");
+                self.output_file.write_all("<blockquote>\n");
                 for (quote) bind (inner) {
                     self.generate_node(inner);
                 }
-                Io.println("</blockquote>");
+                self.output_file.write_all("</blockquote>\n");
             },
         };
     }
