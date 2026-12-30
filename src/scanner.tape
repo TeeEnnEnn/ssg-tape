@@ -25,14 +25,10 @@ pub enum TokenType {
     DASH,
     // --- (for horizontal line)
     TRIPLE_DASH,
-    // * (for ul)
-    ASTERISK,
-    // ** (for bold)
-    DOUBLE_ASTERISK,
-    // _ (for italic)
-    UNDERSCORE,
-    // __ (for bold)
-    DOUBLE_UNDERSCORE,
+    // *, **, ***, ...
+    ASTERISK_RUN,
+    // _, __, ___, ...
+    UNDERSCORE_RUN,
     // 1.
     NUMBER_DOT,
     // words
@@ -43,13 +39,13 @@ pub enum TokenType {
     TRIPLE_BACKTICK,
     // > (for blockquote)
     GREATER_THAN,
-    // [ for link)
+    // [ (for link)
     LEFT_BRACKET,
-    // ] for link)
+    // ] (for link)
     RIGHT_BRACKET,
-    // ( for link)
+    // ( (for link)
     LEFT_PAREN,
-    // ) for link)
+    // ) (for link)
     RIGHT_PAREN,
     // " "
     WHITESPACE,
@@ -76,10 +72,8 @@ pub struct Token {
             TokenType.SIX_HASH => give "SIX_HASH";
             TokenType.DASH => give "DASH";
             TokenType.TRIPLE_DASH => give "TRIPLE_DASH";
-            TokenType.ASTERISK => give "ASTERISK";
-            TokenType.DOUBLE_ASTERISK => give "DOUBLE_ASTERISK";
-            TokenType.UNDERSCORE => give "UNDERSCORE";
-            TokenType.DOUBLE_UNDERSCORE => give "DOUBLE_UNDERSCORE";
+            TokenType.ASTERISK_RUN => give "ASTERISK_RUN";
+            TokenType.UNDERSCORE_RUN => give "UNDERSCORE_RUN";
             TokenType.NUMBER_DOT => give "NUMBER_DOT";
             TokenType.STRING => give "STRING";
             TokenType.BACKTICK => give "BACKTICK";
@@ -132,16 +126,15 @@ pub struct Scanner {
 
     fn make_token(self, token_type: TokenType) -> Token {
         return new Token {
-        token_type = token_type,
-        lexeme = self.source.slice(self.start, self.current),
-        span = self.current_span()
+            token_type = token_type,
+            lexeme = self.source.slice(self.start, self.current),
+            span = self.current_span()
         };
     }
 
     fn current_span(self) -> Span {
         return new Span { file_id = self.file_id, start_offset = self.start, end_offset = self.current };
     }
-
 
     fn skip_carriage_returns(self) -> Nil {
         while (self.match_lexeme("\r")) {}
@@ -219,7 +212,7 @@ pub struct Scanner {
                 }
                 give self.make_token(TokenType.ONE_HASH);
             },
-            "-"  => {
+            "-" => {
                 if (self.match_lexeme("-")) {
                     if (self.match_lexeme("-")) {
                         give self.make_token(TokenType.TRIPLE_DASH);
@@ -229,18 +222,13 @@ pub struct Scanner {
                 give self.make_token(TokenType.DASH);
             },
             "_" => {
-                if (self.match_lexeme("_")) {
-                    give self.make_token(TokenType.DOUBLE_UNDERSCORE);
-                }
-                give self.make_token(TokenType.UNDERSCORE);
+                while (self.match_lexeme("_")) {}
+                give self.make_token(TokenType.UNDERSCORE_RUN);
             },
             "*" => {
-                if (self.match_lexeme("*")) {
-                    give self.make_token(TokenType.DOUBLE_ASTERISK);
-                }
-                give self.make_token(TokenType.ASTERISK);
+                while (self.match_lexeme("*")) {}
+                give self.make_token(TokenType.ASTERISK_RUN);
             },
-
             "`" => {
                 if (self.match_lexeme("`")) {
                     if (self.match_lexeme("`")) {
@@ -261,7 +249,6 @@ pub struct Scanner {
             "!" => give self.make_token(TokenType.BANG);
             else => give self.scan_text();
         };
-
     }
 
     pub fn scan(self) -> ScannerError!Array[Token] {

@@ -88,7 +88,7 @@ pub struct CodeGenerator {
                 for (heading.text) bind (inner) {
                     self.generate_node(inner);
                 }
-                self.output_file.write_all(Io.fmt("</{}>", [heading_level]));
+                self.output_file.write_all(Io.fmt("</{}>\n", [heading_level]));
             },
             AST.ListItem => bind (list_item) {
                 self.output_file.write_all("<li>");
