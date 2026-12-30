@@ -2,6 +2,7 @@
 use Scanner, TokenType from "scanner.tape";
 use Parser from "parser.tape";
 use Io from "@std/io.tape";
+use CodeGenerator from "code_generator.tape";
 
 const source =
 \\# TAPE Docs
@@ -30,3 +31,7 @@ for (tokens) bind (token) {
     }
     Io.println("'");
 }
+var parser = new Parser { tokens = tokens, source = source, current = 0 };
+var root = parser.parse() catch bind (err) {panic err;};
+var code_gen = new CodeGenerator { root = root };
+code_gen.generate();

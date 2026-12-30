@@ -1,64 +1,11 @@
 use Token, TokenType from "scanner.tape";
 use Io from "@std/io.tape";
+use AST, HeadingLevel from "ast.tape";
 
-pub enum HeadingLevel {
-    Heading1,
-    Heading2,
-    Heading3,
-    Heading4,
-    Heading5,
-    Heading6,
-}
 
 pub enum ListType {
     Ordered,
     Unordered,
-}
-
-pub enum AST {
-    Document: Array[AST],
-    // parsed inline
-    Text: String,
-    // parsed block
-    Heading: struct {
-         level: HeadingLevel,
-         text: Array[AST],
-    },
-    // parsed inline
-    ListItem: struct {
-        text: Array[AST],
-    },
-    // parsed block
-    Paragraph: Array[AST],
-    // parsed block
-    UnorderedList: Array[AST],
-    // parsed block
-    OrderedList: Array[AST],
-    // parsed inline
-    InlineCode: String,
-    // parsed block
-    CodeBlock: struct {
-        text: String,
-        language: ?String
-    },
-    // parsed inline
-    Link: struct {
-        text: Array[AST],
-        link: String
-    },
-    // parsed inline
-    Bold: Array[AST],
-    // parsed inline
-    Italic: Array[AST],
-    // parsed inline
-    Image: struct {
-        text: String,
-        link: String
-    },
-    // parsed block
-    HorizontalRule,
-    // parsed block
-    Blockquote: Array[AST],
 }
 
 enum BlockKind {
@@ -77,11 +24,11 @@ pub error ParserError {
 
 pub struct Parser {
     // The entire token stream
-    tokens: Array[Token],
+    pub tokens: Array[Token],
     // The orginal source code
-    source: String,
+    pub source: String,
     // The current token index
-    current: Int,
+    pub current: Int,
 
 
     pub fn advance(self) -> ParserError!Token {
