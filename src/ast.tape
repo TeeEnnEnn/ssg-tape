@@ -17,9 +17,9 @@ pub enum AST {
          level: HeadingLevel,
          text: Array[AST],
     },
-    // parsed inline
+    // list item, potentially containing paragraphs and nested blocks
     ListItem: struct {
-        text: Array[AST],
+        blocks: Array[AST],
     },
     // parsed block
     Paragraph: Array[AST],

@@ -110,8 +110,21 @@ pub struct HtmlRenderer {
             },
             AST.ListItem => bind (item) {
                 self.write("<li>");
-                for (item.text) bind (inner) {
-                    self.render_node(inner);
+                var paragraph_count = 0;
+                for (item.blocks) bind (block) {
+                    match (block) {
+                        AST.Paragraph => bind (inlines) {
+                            paragraph_count += 1;
+                            if (paragraph_count > 1) self.write("\n");
+                            for (inlines) bind (inner) {
+                                self.render_node(inner);
+                            }
+                        },
+                        else => {
+                            self.write("\n");
+                            self.render_node(block);
+                        },
+                    };
                 }
                 self.write("</li>\n");
             },

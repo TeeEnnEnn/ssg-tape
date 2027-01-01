@@ -1,4 +1,4 @@
-use Token, TokenType from "scanner.tape";
+use Scanner, Token, TokenType from "scanner.tape";
 use Io from "@std/io.tape";
 use AST, HeadingLevel from "ast.tape";
 
@@ -99,39 +99,126 @@ pub struct Parser {
         return AST.Heading(new { level = heading_level, text = inlines });
     }
 
-    fn is_list_item_start(self, expected: TokenType) -> Bool {
-        if (not self.check(expected)) return false;
-        if (not self.check_next(TokenType.WHITESPACE)) return false;
-        if (expected == TokenType.ASTERISK_RUN and self.peek().lexeme != "*") {
-            return false;
+    fn parse_list(self, list_type: ListType) -> ParserError!AST {
+        var raw_lines = self.source.split("\n");
+        var lines: Array[String] = [];
+        for (raw_lines) bind (line) {
+            lines.push(line.strip_suffix("\r"));
         }
-        return true;
-    }
 
-    fn parse_list_items(self, token_type: TokenType) -> ParserError!Array[AST] {
+        var start_offset = self.peek().span.start_offset;
+        var start_line = line_index_at_offset(lines, start_offset);
+        if (start_line >= lines.len()) return ParserError.UnexpectedToken;
+
+        var base_indent = leading_whitespace(lines[start_line]);
+        var first_marker = marker_length(lines[start_line], base_indent, list_type);
+        if (first_marker == 0) return ParserError.UnexpectedToken;
+
         var list_items: Array[AST] = [];
-        while (self.is_list_item_start(token_type)) {
-            try self.advance(); // the token_type
-            try self.advance(); // the whitespace
-            var inlines = try self.parse_inlines_before(self.line_end());
-            var list_item = AST.ListItem(new { text = inlines });
-            list_items.push(list_item);
-            if (self.check(TokenType.EOF)) { break; }
-            if (self.check(TokenType.NEWLINE)) { try self.advance(); } // go to the next line
-        }
-        return list_items;
-    }
+        var line_idx = start_line;
+        var consumed_until = start_line;
 
-    fn parse_list(self, token_type: TokenType, list_type: ListType) -> ParserError!AST {
-        var list_items = try self.parse_list_items(token_type);
+        while (line_idx < lines.len()) {
+            var line = lines[line_idx];
+            if (is_blank_line(line)) break;
+
+            var indent = leading_whitespace(line);
+            var marker = marker_length(line, indent, list_type);
+            if (indent != base_indent or marker == 0) break;
+
+            var content_start = item_content_start(line, indent, marker);
+            var item_lines: Array[String] = [];
+            item_lines.push(line.slice(content_start, line.len()));
+
+            var i = line_idx + 1;
+            while (i < lines.len()) {
+                var next_line = lines[i];
+
+                if (is_blank_line(next_line)) {
+                    var next_nonblank = i + 1;
+                    while (next_nonblank < lines.len() and
+                           is_blank_line(lines[next_nonblank])) {
+                        next_nonblank += 1;
+                    }
+
+                    if (next_nonblank >= lines.len()) {
+                        i = next_nonblank;
+                        break;
+                    }
+
+                    var next_indent = leading_whitespace(lines[next_nonblank]);
+                    if (next_indent > base_indent) {
+                        // Blank line inside the item, e.g. before a nested list
+                        // or a second paragraph.
+                        item_lines.push("");
+                        i = next_nonblank;
+                        continue;
+                    }
+
+                    // Blank line before a sibling item or the end of the list.
+                    break;
+                }
+
+                var next_indent = leading_whitespace(next_line);
+                if (next_indent > base_indent) {
+                    item_lines.push(dedent_line(next_line, content_start));
+                    i += 1;
+                    continue;
+                }
+
+                if (next_indent < base_indent) break;
+
+                // At the same indentation: a list marker starts another item or
+                // another list, and block starters end the current list item.
+                if (marker_length(next_line, next_indent, list_type) > 0) break;
+                if (has_any_list_marker(next_line, next_indent)) break;
+                if (starts_non_list_block(next_line, next_indent)) break;
+
+                // Lazy continuation of the item's paragraph.
+                item_lines.push(dedent_line(next_line, content_start));
+                i += 1;
+            }
+
+            while (item_lines.len() > 0 and
+                   is_blank_line(item_lines[item_lines.len() - 1])) {
+                var dropped = item_lines.pop();
+            }
+
+            var content = "\n".join(item_lines);
+            var blocks = try parse_fragment_blocks(content);
+            list_items.push(AST.ListItem(new { blocks = blocks }));
+
+            line_idx = i;
+            consumed_until = i;
+
+            // Blank lines may separate sibling items of the same list.
+            while (line_idx < lines.len() and is_blank_line(lines[line_idx])) {
+                var next_item = line_idx + 1;
+                while (next_item < lines.len() and is_blank_line(lines[next_item])) {
+                    next_item += 1;
+                }
+                if (next_item >= lines.len()) {
+                    line_idx = next_item;
+                    break;
+                }
+                var next_indent = leading_whitespace(lines[next_item]);
+                if (next_indent == base_indent and
+                    marker_length(lines[next_item], next_indent, list_type) > 0) {
+                    line_idx = next_item;
+                } else {
+                    break;
+                }
+            }
+
+            if (line_idx >= lines.len() or is_blank_line(lines[line_idx])) break;
+        }
+
+        self.current = token_index_at_offset(self.tokens, self.current, line_start_offset(lines, consumed_until));
 
         if (list_type == ListType.Ordered) {
             return AST.OrderedList(list_items);
-        } else if (list_type == ListType.Unordered) {
-            return AST.UnorderedList(list_items);
-        } else {
-            return ParserError.UnexpectedToken;
         }
+        return AST.UnorderedList(list_items);
     }
 
     fn parse_code_block(self) -> ParserError!AST {
@@ -166,26 +253,39 @@ pub struct Parser {
     }
 
     fn parse_blockquote(self) -> ParserError!AST {
-        var inner_tokens: Array[Token] = [];
+        var inner_lines: Array[String] = [];
         while (self.check(TokenType.GREATER_THAN)) {
             try self.advance(); // '>'
             if (self.check(TokenType.WHITESPACE)) {
                 try self.advance(); // optional single leading space
             }
+            var line = "";
             while (not self.check(TokenType.NEWLINE) and not self.check(TokenType.EOF)) {
-                inner_tokens.push(try self.advance());
+                var tok = try self.advance();
+                line ++= tok.lexeme;
             }
+            inner_lines.push(line);
             if (self.check(TokenType.NEWLINE)) {
-                inner_tokens.push(try self.advance());
+                try self.advance();
             }
         }
 
-        // Append EOF from the outer token stream so the sub-parser terminates cleanly
-        inner_tokens.push(self.tokens[self.tokens.len() - 1]);
+        // Re-scan the quoted content so block parsing (including lists) sees
+        // source text whose offsets match the inner token stream.
+        var inner_source = "\n".join(inner_lines);
+        var scanner = new Scanner {
+            source = inner_source,
+            current = 0,
+            start = 0,
+            file_id = 0
+        };
+        var inner_tokens = scanner.scan() catch bind (_e) {
+            return ParserError.UnexpectedToken;
+        };
 
         var inner_parser = new Parser {
             tokens = inner_tokens,
-            source = self.source,
+            source = inner_source,
             current = 0
         };
         var doc = try inner_parser.parse();
@@ -217,12 +317,36 @@ pub struct Parser {
         return self.heading_level_at(self.current);
     }
 
+    // Detects a list marker at `idx`, optionally preceded by indentation.
+    fn list_kind_at(self, idx: Int) -> ?BlockKind {
+        var i = idx;
+        while (i < self.tokens.len() and self.tokens[i].token_type == TokenType.WHITESPACE) {
+            i += 1;
+        }
+        if (i + 1 >= self.tokens.len()) return nil;
+        if (self.tokens[i + 1].token_type != TokenType.WHITESPACE) return nil;
+
+        var token_type = self.tokens[i].token_type;
+        if (token_type == TokenType.DASH) return BlockKind.UnorderedList;
+        if (token_type == TokenType.NUMBER_DOT) return BlockKind.OrderedList;
+        if (token_type == TokenType.ASTERISK_RUN and self.tokens[i].lexeme == "*") {
+            return BlockKind.UnorderedList;
+        }
+        return nil;
+    }
+
     // Only looks at tokens, never consumes them
     fn block_kind_at(self, idx: Int) -> BlockKind {
         if (idx >= self.tokens.len()) return BlockKind.Paragraph;
         var token_type = self.tokens[idx].token_type;
 
         if (token_type == TokenType.EOF) return BlockKind.Paragraph;
+
+        var maybe_list = self.list_kind_at(idx);
+        if (maybe_list) bind (kind) {
+            return kind;
+        }
+
         if (token_type == TokenType.TRIPLE_BACKTICK) return BlockKind.CodeBlock;
         if (token_type == TokenType.GREATER_THAN) return BlockKind.Blockquote;
         if (token_type == TokenType.TRIPLE_DASH) {
@@ -233,19 +357,11 @@ pub struct Parser {
             return BlockKind.Paragraph;
         }
 
-        // Headings and list markers need a space after them
+        // Headings need a space after the hashes
         if (self.tokens[idx + 1].token_type != TokenType.WHITESPACE) return BlockKind.Paragraph;
         if (self.heading_level_at(idx) != nil) return BlockKind.Heading;
 
-        if (token_type == TokenType.ASTERISK_RUN and self.tokens[idx].lexeme == "*") {
-            return BlockKind.UnorderedList;
-        }
-
-        return match (token_type) {
-            TokenType.DASH => give BlockKind.UnorderedList;
-            TokenType.NUMBER_DOT => give BlockKind.OrderedList;
-            else => give BlockKind.Paragraph;
-        };
+        return BlockKind.Paragraph;
     }
 
     fn block_kind(self) -> BlockKind {
@@ -288,8 +404,8 @@ pub struct Parser {
     pub fn parse_block(self) -> ParserError!AST {
         return match (self.block_kind()) {
             BlockKind.Heading => give try self.parse_heading(self.heading_level() orelse HeadingLevel.Heading1);
-            BlockKind.UnorderedList => give try self.parse_list(self.peek().token_type, ListType.Unordered);
-            BlockKind.OrderedList => give try self.parse_list(TokenType.NUMBER_DOT, ListType.Ordered);
+            BlockKind.UnorderedList => give try self.parse_list(ListType.Unordered);
+            BlockKind.OrderedList => give try self.parse_list(ListType.Ordered);
             BlockKind.CodeBlock => give try self.parse_code_block();
             BlockKind.Rule => give try self.parse_rule();
             BlockKind.Blockquote => give try self.parse_blockquote();
@@ -624,4 +740,143 @@ pub struct Parser {
         }
         return true;
     }
+}
+
+fn parse_fragment_blocks(source: String) -> ParserError!Array[AST] {
+    var scanner = new Scanner {
+        source = source,
+        current = 0,
+        start = 0,
+        file_id = 0
+    };
+    var tokens = scanner.scan() catch bind (_e) {
+        return ParserError.UnexpectedToken;
+    };
+    var parser = new Parser {
+        tokens = tokens,
+        source = source,
+        current = 0
+    };
+    var doc = try parser.parse();
+    var blocks: Array[AST] = [];
+    match (doc) {
+        AST.Document => bind (inner_blocks) {
+            blocks = inner_blocks;
+        },
+        else => {
+            blocks.push(doc);
+        },
+    };
+    return blocks;
+}
+
+fn is_space_char(ch: String) -> Bool {
+    return ch == " " or ch == "\t";
+}
+
+fn is_blank_line(line: String) -> Bool {
+    return line.trim().is_empty();
+}
+
+fn leading_whitespace(line: String) -> Int {
+    var i = 0;
+    while (i < line.len() and is_space_char(line[i])) {
+        i += 1;
+    }
+    return i;
+}
+
+fn marker_length(line: String, indent: Int, list_type: ListType) -> Int {
+    if (indent >= line.len()) return 0;
+
+    if (list_type == ListType.Unordered) {
+        var ch = line[indent];
+        if (ch != "-" and ch != "*") return 0;
+        if (indent + 1 >= line.len()) return 0;
+        if (not is_space_char(line[indent + 1])) return 0;
+        return 1;
+    }
+
+    var i = indent;
+    while (i < line.len() and line[i].is_digit()) {
+        i += 1;
+    }
+    if (i == indent) return 0;
+    if (i >= line.len() or line[i] != ".") return 0;
+    i += 1;
+    if (i >= line.len()) return 0;
+    if (not is_space_char(line[i])) return 0;
+    return i - indent;
+}
+
+fn has_any_list_marker(line: String, indent: Int) -> Bool {
+    if (marker_length(line, indent, ListType.Unordered) > 0) return true;
+    return marker_length(line, indent, ListType.Ordered) > 0;
+}
+
+fn item_content_start(line: String, indent: Int, marker_len: Int) -> Int {
+    var i = indent + marker_len;
+    while (i < line.len() and is_space_char(line[i])) {
+        i += 1;
+    }
+    return i;
+}
+
+fn dedent_line(line: String, max_remove: Int) -> String {
+    var i = 0;
+    while (i < line.len() and i < max_remove and is_space_char(line[i])) {
+        i += 1;
+    }
+    return line.slice(i, line.len());
+}
+
+fn starts_non_list_block(line: String, indent: Int) -> Bool {
+    var rest = line.slice(indent, line.len());
+    if (rest.starts_with("```") or rest.starts_with(">")) return true;
+    if (rest.trim() == "---") return true;
+
+    if (rest.starts_with("#")) {
+        var i = 0;
+        while (i < rest.len() and rest[i] == "#") {
+            i += 1;
+        }
+        if (i > 0 and i <= 6 and i < rest.len() and is_space_char(rest[i])) {
+            return true;
+        }
+    }
+    return false;
+}
+
+fn line_index_at_offset(lines: Array[String], offset: Int) -> Int {
+    var pos = 0;
+    var i = 0;
+    while (i < lines.len()) {
+        var line_end = pos + lines[i].len();
+        if (offset <= line_end) return i;
+        pos = line_end + 1;
+        i += 1;
+    }
+    return lines.len();
+}
+
+fn line_start_offset(lines: Array[String], target: Int) -> Int {
+    var limit = target;
+    if (limit > lines.len()) limit = lines.len();
+
+    var pos = 0;
+    var i = 0;
+    while (i < limit) {
+        pos += lines[i].len();
+        if (i + 1 < lines.len()) pos += 1;
+        i += 1;
+    }
+    return pos;
+}
+
+fn token_index_at_offset(tokens: Array[Token], start_idx: Int, offset: Int) -> Int {
+    var i = start_idx;
+    while (i + 1 < tokens.len() and tokens[i].span.start_offset < offset) {
+        i += 1;
+    }
+    return i;
 }
