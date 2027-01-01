@@ -1,11 +1,28 @@
 use AST, HeadingLevel from "ast.tape";
 use Io, StringBuilder from "@std/io.tape";
+use rewrite_link, with_base_url from "links.tape";
 
 pub struct HtmlRenderer {
     buf: StringBuilder,
+    source_rel: ?String,
+    base_url: String,
 
     pub fn render(node: AST) -> String {
-        var r = new HtmlRenderer { buf = StringBuilder.create() };
+        var r = new HtmlRenderer {
+            buf = StringBuilder.create(),
+            source_rel = nil,
+            base_url = ""
+        };
+        r.render_node(node);
+        return r.buf.to_string();
+    }
+
+    pub fn render_page(node: AST, source_rel: String, base_url: String) -> String {
+        var r = new HtmlRenderer {
+            buf = StringBuilder.create(),
+            source_rel = source_rel,
+            base_url = base_url
+        };
         r.render_node(node);
         return r.buf.to_string();
     }
@@ -132,7 +149,13 @@ pub struct HtmlRenderer {
                 self.write("</code></pre>\n");
             },
             AST.Link => bind (link) {
-                self.write(Io.fmt("<a href=\"{}\">", [self.escape(link.link)]));
+                var href = link.link;
+                var source = self.source_rel;
+                if (source) bind (rel) {
+                    href = rewrite_link(rel, href);
+                }
+                href = with_base_url(self.base_url, href);
+                self.write(Io.fmt("<a href=\"{}\">", [self.escape(href)]));
                 for (link.text) bind (inner) {
                     self.render_node(inner);
                 }
@@ -153,8 +176,9 @@ pub struct HtmlRenderer {
                 self.write("</em>");
             },
             AST.Image => bind (img) {
+                var src = with_base_url(self.base_url, img.link);
                 self.write(Io.fmt("<img src=\"{}\" alt=\"{}\" />", [
-                    self.escape(img.link),
+                    self.escape(src),
                     self.escape(img.text)
                 ]));
             },

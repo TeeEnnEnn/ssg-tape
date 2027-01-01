@@ -3,6 +3,7 @@ use Scanner from "scanner.tape";
 use Parser from "parser.tape";
 use HtmlRenderer from "html_renderer.tape";
 use Frontmatter, PageMeta from "frontmatter.tape";
+use route_url as route_for_rel, base_prefix, with_base_url from "links.tape";
 
 pub error BuildError {
     IoFailed,
@@ -11,6 +12,7 @@ pub error BuildError {
 
 pub struct SiteConfig {
     pub site_title: String,
+    pub base_url: String,
     pub content_dir: String,
     pub layouts_dir: String,
     pub static_dir: String,
@@ -72,6 +74,7 @@ pub struct Builder {
 
             var full_html = layout_html
                 .replace("{{ site_title }}", self.config.site_title)
+                .replace("{{ base_url }}", base_prefix(self.config.base_url))
                 .replace("{{ title }}", page.meta.title)
                 .replace("{{ sidebar }}", sidebar_html)
                 .replace("{{ content }}", page.body_html);
@@ -153,7 +156,7 @@ pub struct Builder {
                 return BuildError.ParseFailed;
             };
 
-            var body_html = HtmlRenderer.render(ast);
+            var body_html = HtmlRenderer.render_page(ast, rel, self.config.base_url);
             var url = self.route_url(rel);
             var out_path = self.route_output_path(rel);
 
@@ -199,8 +202,9 @@ pub struct Builder {
                 if (p.url == current_url) {
                     cls = " class=\"active\"";
                 }
+                var href = with_base_url(self.config.base_url, p.url);
                 sb = sb.append_fmt("    <li><a href=\"{}\"{}>{}</a></li>\n", [
-                    p.url,
+                    href,
                     cls,
                     p.meta.title
                 ]);
@@ -242,11 +246,7 @@ pub struct Builder {
     }
 
     fn route_url(self, rel: String) -> String {
-        if (rel == "index.md") return "/";
-        if (rel.ends_with("/index.md")) {
-            return "/" ++ rel.strip_suffix("index.md");
-        }
-        return "/" ++ rel.strip_suffix(".md") ++ "/";
+        return route_for_rel(rel);
     }
 
     fn route_output_path(self, rel: String) -> String {

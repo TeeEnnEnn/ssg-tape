@@ -14,6 +14,7 @@ pub const CONFIG_FILE = "site.conf";
 pub fn default_config() -> SiteConfig {
     return new SiteConfig {
         site_title = "My Docs",
+        base_url = "",
         content_dir = "content",
         layouts_dir = "layouts",
         static_dir = "static",
@@ -74,6 +75,7 @@ pub fn parse_config_text(source: String, source_name: String) -> ConfigError!Sit
 
         match (key) {
             "site_title" => { config.site_title = value; },
+            "base_url" => { config.base_url = value; },
             "content_dir" => { config.content_dir = value; },
             "layouts_dir" => { config.layouts_dir = value; },
             "static_dir" => { config.static_dir = value; },

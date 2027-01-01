@@ -13,11 +13,11 @@ const DEFAULT_LAYOUT =
 \\  <meta charset="utf-8">
 \\  <meta name="viewport" content="width=device-width, initial-scale=1">
 \\  <title>{{ title }} · {{ site_title }}</title>
-\\  <link rel="stylesheet" href="/style.css">
+\\  <link rel="stylesheet" href="{{ base_url }}/style.css">
 \\</head>
 \\<body>
 \\  <aside class="sidebar-wrap">
-\\    <a class="brand" href="/">{{ site_title }}</a>
+\\    <a class="brand" href="{{ base_url }}/">{{ site_title }}</a>
 \\    {{ sidebar }}
 \\  </aside>
 \\  <main class="content">
@@ -335,6 +335,8 @@ fn cmd_init(args: Array[String]) -> Int {
     var escaped_title = title.replace("\\", "\\\\").replace("\"", "\\\"");
     var config_text = "# Site configuration\n" ++
         "site_title = \"" ++ escaped_title ++ "\"\n" ++
+        "# URL/path prefix for subpath deployments, e.g. \"/repo\"\n" ++
+        "base_url = \"\"\n" ++
         "content_dir = \"content\"\n" ++
         "layouts_dir = \"layouts\"\n" ++
         "static_dir = \"static\"\n" ++
@@ -478,6 +480,7 @@ fn config_for_root(root: String, config: SiteConfig) -> SiteConfig {
     if (root.is_empty() or root == ".") return config;
     return new SiteConfig {
         site_title = config.site_title,
+        base_url = config.base_url,
         content_dir = resolve_path(root, config.content_dir),
         layouts_dir = resolve_path(root, config.layouts_dir),
         static_dir = resolve_path(root, config.static_dir),
