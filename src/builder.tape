@@ -48,9 +48,12 @@ pub struct Builder {
             return BuildError.IoFailed;
         };
 
-        // 2. Copy static assets (CSS, images, etc.)
+        // 2. Copy content assets (images, styles, downloads, etc.) and static files
+        if (Dir.exists(self.config.content_dir)) {
+            try self.copy_tree(self.config.content_dir, true);
+        }
         if (Dir.exists(self.config.static_dir)) {
-            try self.copy_static_dir();
+            try self.copy_tree(self.config.static_dir, false);
         }
 
         // 3. Pass 1: Read & compile all Markdown pages
@@ -95,21 +98,23 @@ pub struct Builder {
         ]);
     }
 
-    fn copy_static_dir(self) -> BuildError!Nil {
-        var entries = Dir.walk(self.config.static_dir) catch bind (_e) {
+    fn copy_tree(self, source_dir: String, skip_markdown: Bool) -> BuildError!Nil {
+        var entries = Dir.walk(source_dir) catch bind (_e) {
+            Io.eprintln("Could not walk directory: " ++ source_dir);
             return BuildError.IoFailed;
         };
         for (entries) bind (entry) {
             var src = entry.replace("\\", "/");
             if (not Dir.is_file(src)) continue;
+            if (skip_markdown and src.ends_with(".md")) continue;
 
-            var rel = self.rel_path(self.config.static_dir, src);
+            var rel = self.rel_path(source_dir, src);
             var dst = self.join_path(self.config.output_dir, rel);
             Dir.create_all(self.parent_dir(dst)) catch bind (_e) {
                 return BuildError.IoFailed;
             };
             File.copy(src, dst) catch bind (_e) {
-                Io.eprintln("Failed to copy static file: " ++ src);
+                Io.eprintln("Failed to copy asset: " ++ src);
                 return BuildError.IoFailed;
             };
         }

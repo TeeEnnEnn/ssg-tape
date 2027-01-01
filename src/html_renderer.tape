@@ -176,7 +176,12 @@ pub struct HtmlRenderer {
                 self.write("</em>");
             },
             AST.Image => bind (img) {
-                var src = with_base_url(self.base_url, img.link);
+                var src = img.link;
+                var source = self.source_rel;
+                if (source) bind (rel) {
+                    src = rewrite_link(rel, src);
+                }
+                src = with_base_url(self.base_url, src);
                 self.write(Io.fmt("<img src=\"{}\" alt=\"{}\" />", [
                     self.escape(src),
                     self.escape(img.text)

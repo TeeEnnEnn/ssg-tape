@@ -36,24 +36,28 @@ pub fn route_url(content_rel: String) -> String {
     return "/" ++ content_rel.strip_suffix(".md") ++ "/";
 }
 
-/// Resolve a Markdown link found on `source_rel` to its generated URL.
+/// Resolve a Markdown link or image found on `source_rel` to its generated URL.
 ///
-/// Only links to `.md` files are rewritten. External links, anchors, queries,
-/// root-relative paths, and relative paths escaping the content root are
-/// handled or left untouched as appropriate.
+/// `.md` links are mapped to page routes. Other relative paths (images, styles,
+/// downloads, etc.) are resolved relative to the source Markdown file and
+/// emitted as root-relative URLs so they survive pretty-route nesting and
+/// `base_url` prefixing. External links, anchors, queries, and paths escaping
+/// the content root are left untouched.
 pub fn rewrite_link(source_rel: String, link: String) -> String {
     var cut = suffix_start(link);
     var path = link.slice(0, cut);
     var suffix = link.slice(cut, link.len());
 
     if (should_skip(path)) return link;
-    if (not path.ends_with(".md")) return link;
 
     var target = resolve_target(source_rel, path);
     if (target == nil) return link;
 
     var rel = target orelse "";
-    return route_url(rel) ++ suffix;
+    if (path.ends_with(".md")) {
+        return route_url(rel) ++ suffix;
+    }
+    return "/" ++ rel ++ suffix;
 }
 
 /// Whether a Markdown link should be left as-is.
