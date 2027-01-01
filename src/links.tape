@@ -36,6 +36,23 @@ pub fn route_url(content_rel: String) -> String {
     return "/" ++ content_rel.strip_suffix(".md") ++ "/";
 }
 
+/// Whether `link` is a local link to a Markdown page.
+pub fn is_internal_markdown_link(link: String) -> Bool {
+    var cut = suffix_start(link);
+    var path = link.slice(0, cut);
+    if (should_skip(path)) return false;
+    return path.ends_with(".md");
+}
+
+/// Resolve an internal Markdown link from `source_rel` to its target page path
+/// relative to the content directory. Returns nil if the path escapes the
+/// content root.
+pub fn resolve_markdown_link(source_rel: String, link: String) -> ?String {
+    var cut = suffix_start(link);
+    var path = link.slice(0, cut);
+    return resolve_target(source_rel, path);
+}
+
 /// Resolve a Markdown link or image found on `source_rel` to its generated URL.
 ///
 /// `.md` links are mapped to page routes. Other relative paths (images, styles,

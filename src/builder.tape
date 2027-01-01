@@ -3,11 +3,13 @@ use Scanner from "scanner.tape";
 use Parser from "parser.tape";
 use HtmlRenderer from "html_renderer.tape";
 use Frontmatter, PageMeta from "frontmatter.tape";
-use route_url as route_for_rel, base_prefix, with_base_url from "links.tape";
+use AST from "ast.tape";
+use route_url as route_for_rel, base_prefix, with_base_url, is_internal_markdown_link, resolve_markdown_link from "links.tape";
 
 pub error BuildError {
     IoFailed,
     ParseFailed,
+    ValidationFailed,
 }
 
 pub struct SiteConfig {
@@ -21,9 +23,16 @@ pub struct SiteConfig {
 
 struct Page {
     pub meta: PageMeta,
+    pub source_rel: String,
     pub url: String,
     pub output_path: String,
-    pub body_html: String
+    pub body_html: String,
+    pub links: Array[String]
+}
+
+struct ParsedSite {
+    pub pages: Array[Page],
+    pub drafts: Array[String]
 }
 
 pub struct Builder {
@@ -38,7 +47,15 @@ pub struct Builder {
     }
 
     pub fn build(self) -> BuildError!Nil {
-        // 1. Clean and recreate output directory
+        // 1. Pass 1: Read, compile, and validate all Markdown pages before
+        // touching the output directory.
+        var parsed = try self.parse_all_pages();
+        var pages = parsed.pages;
+
+        try self.validate_routes(pages);
+        try self.validate_links(pages, parsed.drafts);
+
+        // 2. Clean and recreate output directory
         if (Dir.exists(self.config.output_dir)) {
             Dir.remove_all(self.config.output_dir) catch bind (_e) {
                 return BuildError.IoFailed;
@@ -48,16 +65,13 @@ pub struct Builder {
             return BuildError.IoFailed;
         };
 
-        // 2. Copy content assets (images, styles, downloads, etc.) and static files
+        // 3. Copy content assets (images, styles, downloads, etc.) and static files
         if (Dir.exists(self.config.content_dir)) {
             try self.copy_tree(self.config.content_dir, true);
         }
         if (Dir.exists(self.config.static_dir)) {
             try self.copy_tree(self.config.static_dir, false);
         }
-
-        // 3. Pass 1: Read & compile all Markdown pages
-        var pages = try self.parse_all_pages();
 
         // 4. Sort docs pages for sidebar ordering
         var doc_pages: Array[Page] = [];
@@ -120,13 +134,14 @@ pub struct Builder {
         }
     }
 
-    fn parse_all_pages(self) -> BuildError!Array[Page] {
+    fn parse_all_pages(self) -> BuildError!ParsedSite {
         var entries = Dir.walk(self.config.content_dir) catch bind (_e) {
             Io.eprintln("Could not walk content dir: " ++ self.config.content_dir);
             return BuildError.IoFailed;
         };
 
         var pages: Array[Page] = [];
+        var drafts: Array[String] = [];
         for (entries) bind (entry) {
             var src = entry.replace("\\", "/");
             if (not Dir.is_file(src) or not src.ends_with(".md")) continue;
@@ -139,7 +154,10 @@ pub struct Builder {
             var rel = self.rel_path(self.config.content_dir, src);
             var stem = self.file_stem(rel);
             var fm = Frontmatter.parse(raw, stem);
-            if (fm.meta.draft) continue;
+            if (fm.meta.draft) {
+                drafts.push(rel);
+                continue;
+            }
 
             var scanner = new Scanner {
                 source = fm.body,
@@ -164,15 +182,90 @@ pub struct Builder {
             var body_html = HtmlRenderer.render_page(ast, rel, self.config.base_url);
             var url = self.route_url(rel);
             var out_path = self.route_output_path(rel);
+            var links = collect_links(ast);
 
             pages.push(new Page {
                 meta = fm.meta,
+                source_rel = rel,
                 url = url,
                 output_path = out_path,
-                body_html = body_html
+                body_html = body_html,
+                links = links
             });
         }
-        return pages;
+
+        return new ParsedSite {
+            pages = pages,
+            drafts = drafts
+        };
+    }
+
+    fn validate_routes(self, pages: Array[Page]) -> BuildError!Nil {
+        var output_owners: Table[String, String] = {};
+        var errors = 0;
+
+        for (pages) bind (page) {
+            var existing = output_owners.get(page.output_path);
+            if (existing) bind (owner) {
+                Io.eprintln(Io.fmt(
+                    "Error: route collision: `{}` and `{}` both generate `{}` (`{}`).",
+                    [owner, page.source_rel, page.url, page.output_path]
+                ));
+                errors += 1;
+            } else {
+                output_owners.set(page.output_path, page.source_rel);
+            }
+        }
+
+        if (errors > 0) {
+            Io.eprintln(Io.int_to_str(errors) ++ " validation error(s) found.");
+            return BuildError.ValidationFailed;
+        }
+    }
+
+    fn validate_links(self, pages: Array[Page], drafts: Array[String]) -> BuildError!Nil {
+        var built_sources: Array[String] = [];
+        for (pages) bind (page) {
+            built_sources.push(page.source_rel);
+        }
+
+        var errors = 0;
+        for (pages) bind (page) {
+            for (page.links) bind (link) {
+                if (not is_internal_markdown_link(link)) continue;
+
+                var target = resolve_markdown_link(page.source_rel, link);
+                if (target == nil) {
+                    Io.eprintln(Io.fmt(
+                        "Error: broken link in `{}`: `{}` escapes the content directory.",
+                        [page.source_rel, link]
+                    ));
+                    errors += 1;
+                    continue;
+                }
+
+                var target_rel = target orelse "";
+                if (built_sources.contains(target_rel)) continue;
+
+                if (drafts.contains(target_rel)) {
+                    Io.eprintln(Io.fmt(
+                        "Error: broken link in `{}`: `{}` points to draft page `{}`, which is not built.",
+                        [page.source_rel, link, target_rel]
+                    ));
+                } else {
+                    Io.eprintln(Io.fmt(
+                        "Error: broken link in `{}`: `{}` resolves to missing page `{}`.",
+                        [page.source_rel, link, target_rel]
+                    ));
+                }
+                errors += 1;
+            }
+        }
+
+        if (errors > 0) {
+            Io.eprintln(Io.int_to_str(errors) ++ " validation error(s) found.");
+            return BuildError.ValidationFailed;
+        }
     }
 
     fn load_layout(self, layout_name: String) -> BuildError!String {
@@ -260,4 +353,75 @@ pub struct Builder {
         }
         return self.join_path(self.config.output_dir, rel.strip_suffix(".md") ++ "/index.html");
     }
+}
+
+fn collect_links(node: AST) -> Array[String] {
+    var links: Array[String] = [];
+
+    match (node) {
+        AST.Document => bind (blocks) {
+            for (blocks) bind (block) {
+                var child = collect_links(block);
+                for (child) bind (link) { links.push(link); }
+            }
+        },
+        AST.Heading => bind (heading) {
+            for (heading.text) bind (inline_node) {
+                var child = collect_links(inline_node);
+                for (child) bind (link) { links.push(link); }
+            }
+        },
+        AST.ListItem => bind (item) {
+            for (item.blocks) bind (block) {
+                var child = collect_links(block);
+                for (child) bind (link) { links.push(link); }
+            }
+        },
+        AST.Paragraph => bind (inlines) {
+            for (inlines) bind (inline_node) {
+                var child = collect_links(inline_node);
+                for (child) bind (link) { links.push(link); }
+            }
+        },
+        AST.UnorderedList => bind (items) {
+            for (items) bind (item) {
+                var child = collect_links(item);
+                for (child) bind (link) { links.push(link); }
+            }
+        },
+        AST.OrderedList => bind (items) {
+            for (items) bind (item) {
+                var child = collect_links(item);
+                for (child) bind (link) { links.push(link); }
+            }
+        },
+        AST.Link => bind (link_node) {
+            links.push(link_node.link);
+            for (link_node.text) bind (inline_node) {
+                var child = collect_links(inline_node);
+                for (child) bind (link) { links.push(link); }
+            }
+        },
+        AST.Bold => bind (inlines) {
+            for (inlines) bind (inline_node) {
+                var child = collect_links(inline_node);
+                for (child) bind (link) { links.push(link); }
+            }
+        },
+        AST.Italic => bind (inlines) {
+            for (inlines) bind (inline_node) {
+                var child = collect_links(inline_node);
+                for (child) bind (link) { links.push(link); }
+            }
+        },
+        AST.Blockquote => bind (blocks) {
+            for (blocks) bind (block) {
+                var child = collect_links(block);
+                for (child) bind (link) { links.push(link); }
+            }
+        },
+        else => {},
+    };
+
+    return links;
 }
